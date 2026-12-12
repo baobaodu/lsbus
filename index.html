@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title>溧水实时公交</title>
-    <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover,user-scalable=no"/>
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no"/>
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -98,7 +98,7 @@ body {
     padding: 0;
     height: 100%;
     overflow: hidden;
-    background: var(--canvas);
+    background: var(--surface);
     color: var(--ink-primary);
     font-family: var(--font-sans);
     font-size: 14px;
@@ -147,7 +147,6 @@ button {
     z-index: 20;
     flex-shrink: 0;
     background: var(--surface);
-    padding-top: env(safe-area-inset-top);
     border-bottom: 1px solid var(--hairline);
 }
 
