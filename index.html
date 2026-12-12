@@ -1930,9 +1930,9 @@ button {
                     <span id="refreshBtnIcon" class="btn-icon-slot"></span>
                 </button>
                 <button id="aboutBtn" class="icon-circle-btn" type="button" aria-label="关于与关注设置">
-                    <svg class="svg-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <line x1="12" y1="16" x2="12" y2="11"></line>
-                        <circle cx="12" cy="7.5" r="0.8" fill="currentColor" stroke="none"></circle>
+                    <svg class="svg-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="5.5" r="1.75" fill="currentColor" stroke="none"></circle>
+                        <path d="M10.2 10.5h1.8v8.5M9.8 19h4.4"></path>
                     </svg>
                 </button>
             </div>
@@ -2001,8 +2001,8 @@ button {
         segmentCache: 'lsbus.segmentCache',
     };
 
-    const APP_VERSION = 'v2.3';
-    const APP_BUILD_TIME = '2026-12-12 21:35';
+    const APP_VERSION = 'v2.4';
+    const APP_BUILD_TIME = '2026-12-12 21:50';
 
     // =========================================================================
     // 2. Built-in SHA-256 / HMAC-SHA256 & BusCrypto (Asia/Shanghai UTC+8)
@@ -4665,7 +4665,7 @@ button {
                 // 3. Write fresh HTML straight into local CacheStorage so reload uses it immediately
                 if ('caches' in window) {
                     const keys = await caches.keys();
-                    const targetKey = keys.find((k) => k.startsWith('lsbus-')) || 'lsbus-shell-v8';
+                    const targetKey = keys.find((k) => k.startsWith('lsbus-')) || 'lsbus-shell-v9';
                     const cache = await caches.open(targetKey);
                     const entryUrl = new URL('./', location.href).href;
                     await cache.put(
