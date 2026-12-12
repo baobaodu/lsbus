@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title>溧水实时公交</title>
-    <meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no"/>
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover,user-scalable=no"/>
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -140,13 +140,35 @@ button {
     overflow: hidden;
 }
 
+/* ---- iOS 26 Standalone Top Glass Blur Guard ---- */
+
+.ios-top-edge-guard {
+    display: none;
+}
+
+@media (display-mode: standalone) {
+    .ios-top-edge-guard {
+        display: block;
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: max(10px, env(safe-area-inset-top));
+        background: var(--surface);
+        z-index: 9999;
+        pointer-events: none;
+    }
+}
+
 /* ---- Transit Header ---- */
 
 .transit-header {
-    position: relative;
-    z-index: 20;
+    position: sticky;
+    top: 0;
+    z-index: 30;
     flex-shrink: 0;
     background: var(--surface);
+    padding-top: env(safe-area-inset-top);
     border-bottom: 1px solid var(--hairline);
 }
 
@@ -1895,6 +1917,7 @@ button {
     </style>
 </head>
 <body>
+<div class="ios-top-edge-guard" aria-hidden="true"></div>
 <div id="app" class="app-shell">
     <!-- Sticky Transit Header -->
     <header class="transit-header">
@@ -1978,7 +2001,8 @@ button {
         segmentCache: 'lsbus.segmentCache',
     };
 
-    const APP_VERSION = 'v2.1 (Web PWA)';
+    const APP_VERSION = 'v2.2';
+    const APP_BUILD_TIME = '2026-12-12 21:18';
 
     // =========================================================================
     // 2. Built-in SHA-256 / HMAC-SHA256 & BusCrypto (Asia/Shanghai UTC+8)
@@ -4523,7 +4547,7 @@ button {
 
     function renderAboutSheet() {
         dom.sheetContent.textContent = '';
-        dom.sheetContent.appendChild(buildSheetHeader('溧水实时公交', '版本 ' + APP_VERSION));
+        dom.sheetContent.appendChild(buildSheetHeader('溧水实时公交', `版本 ${APP_VERSION} · ${APP_BUILD_TIME}`));
         dom.sheetContent.appendChild(el('div', 'sheet-divider'));
 
         const scroll = el('div', 'sheet-scroll');
@@ -4571,36 +4595,107 @@ button {
         }
         scroll.appendChild(watchedCard);
 
-        // Offline cache status card (helps verify iOS PWA instant-open status)
+        // Offline cache status & version card
         const swCard = el('div', 'sheet-card');
         const swHead = el('div', 'sheet-card-head');
-        swHead.appendChild(el('h3', 'sheet-card-title', '离线秒开缓存'));
+        swHead.appendChild(el('h3', 'sheet-card-title', '版本与离线缓存'));
         const updateSwBtn = el('button', 'text-btn primary', '检查更新');
         updateSwBtn.type = 'button';
+
+        const versionMeta = el('p', 'sheet-hint mono-num', `当前版本：${APP_VERSION}　构建时间：${APP_BUILD_TIME}`);
         const swStatusText = el('p', 'sheet-desc');
-        if (!('serviceWorker' in navigator)) {
-            swStatusText.textContent = '当前浏览器不支持离线缓存。';
-            updateSwBtn.classList.add('hidden');
-        } else if (navigator.serviceWorker.controller) {
-            swStatusText.textContent = '已就绪：冷启动零海外网络等待，直接从本机瞬时打开。';
-        } else {
-            swStatusText.textContent = '正在后台安装离线缓存（首次打开完成后，下次重启即生效）。';
+
+        async function refreshCacheStatusText() {
+            if (!('serviceWorker' in navigator)) {
+                swStatusText.textContent = '当前浏览器不支持离线缓存。';
+                updateSwBtn.classList.add('hidden');
+                return;
+            }
+            let cacheTag = '';
+            if ('caches' in window) {
+                try {
+                    const keys = await caches.keys();
+                    const active = keys.filter((k) => k.startsWith('lsbus-'));
+                    if (active.length > 0) cacheTag = active[active.length - 1];
+                } catch (_) {}
+            }
+            if (navigator.serviceWorker.controller) {
+                swStatusText.textContent = cacheTag
+                    ? `离线秒开已就绪（缓存：${cacheTag}），冷启动零海外等待。`
+                    : '离线秒开已就绪，冷启动零海外等待。';
+            } else {
+                swStatusText.textContent = '正在后台安装离线缓存（安装完成后，下次重启即生效）。';
+            }
         }
+        refreshCacheStatusText();
+
         updateSwBtn.addEventListener('click', async () => {
-            swStatusText.textContent = '正在检查更新...';
+            updateSwBtn.disabled = true;
+            updateSwBtn.textContent = '检查中...';
+            swStatusText.textContent = '正在向服务器拉取最新版本...';
             try {
+                // 1. Trigger SW script update check in parallel
                 const reg = await navigator.serviceWorker.getRegistration();
-                if (reg) await reg.update();
-                if (navigator.serviceWorker.controller) {
-                    navigator.serviceWorker.controller.postMessage({ type: 'REFRESH_SHELL' });
+                if (reg) {
+                    reg.update().catch(() => {});
                 }
-                swStatusText.textContent = '已触发后台更新，下次打开自动生效。';
-            } catch (_) {
-                swStatusText.textContent = '检查更新失败，当前仍可正常离线秒开。';
+
+                // 2. Fetch fresh HTML directly from live server (bypassing SW & HTTP cache)
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 15000);
+                let resp;
+                try {
+                    resp = await fetch('./?__check=' + Date.now(), {
+                        cache: 'no-store',
+                        signal: controller.signal,
+                    });
+                } finally {
+                    clearTimeout(timer);
+                }
+
+                if (!resp.ok) {
+                    throw new Error('HTTP ' + resp.status);
+                }
+                const htmlText = await resp.text();
+                const verMatch = htmlText.match(/const APP_VERSION = '([^']+)'/);
+                const timeMatch = htmlText.match(/const APP_BUILD_TIME = '([^']+)'/);
+                const remoteVer = verMatch ? verMatch[1] : '';
+                const remoteTime = timeMatch ? timeMatch[1] : '';
+
+                // 3. Write fresh HTML straight into local CacheStorage so reload uses it immediately
+                if ('caches' in window) {
+                    const keys = await caches.keys();
+                    const targetKey = keys.find((k) => k.startsWith('lsbus-')) || 'lsbus-shell-v7';
+                    const cache = await caches.open(targetKey);
+                    const entryUrl = new URL('./', location.href).href;
+                    await cache.put(
+                        entryUrl,
+                        new Response(htmlText, {
+                            status: 200,
+                            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+                        })
+                    );
+                }
+
+                if (remoteVer && (remoteVer !== APP_VERSION || remoteTime !== APP_BUILD_TIME)) {
+                    swStatusText.textContent = `已更新到 ${remoteVer}（${remoteTime}），正在重新加载...`;
+                    setTimeout(() => location.reload(), 600);
+                    return;
+                }
+
+                swStatusText.textContent = `当前已是最新版本（${APP_VERSION} · ${APP_BUILD_TIME}）。`;
+            } catch (err) {
+                const msg = err && err.name === 'AbortError' ? '网络超时' : (err && err.message ? err.message : '网络异常');
+                swStatusText.textContent = `检查更新失败（${msg}），当前版本：${APP_VERSION}。`;
+            } finally {
+                updateSwBtn.disabled = false;
+                updateSwBtn.textContent = '检查更新';
             }
         });
+
         swHead.appendChild(updateSwBtn);
         swCard.appendChild(swHead);
+        swCard.appendChild(versionMeta);
         swCard.appendChild(swStatusText);
         scroll.appendChild(swCard);
 

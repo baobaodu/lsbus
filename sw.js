@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lsbus-shell-v6';
+const CACHE_NAME = 'lsbus-shell-v7';
 const OPTIONAL_ASSETS = [
     './manifest.json',
     './favicon.png',
@@ -97,7 +97,11 @@ self.addEventListener('fetch', (event) => {
     }
 
     const url = new URL(req.url);
-    if (url.origin !== self.location.origin || url.pathname.endsWith('/sw.js')) {
+    if (
+        url.origin !== self.location.origin ||
+        url.pathname.endsWith('/sw.js') ||
+        url.searchParams.has('__check')
+    ) {
         return;
     }
 
