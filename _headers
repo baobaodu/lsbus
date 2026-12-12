@@ -1,0 +1,14 @@
+/
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
+
+/index.html
+  Cache-Control: public, max-age=3600, stale-while-revalidate=2592000
+
+/favicon.png
+  Cache-Control: public, max-age=604800
+
+/manifest.json
+  Cache-Control: public, max-age=3600
+
+/sw.js
+  Cache-Control: no-cache
