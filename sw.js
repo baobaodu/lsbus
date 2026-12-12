@@ -1,7 +1,8 @@
-const CACHE_NAME = 'lsbus-shell-v1';
+const CACHE_NAME = 'lsbus-shell-v3';
 const SHELL_ASSETS = [
     './',
     './index.html',
+    './styles.css',
     './index.js',
     './manifest.json',
     './favicon.png',

@@ -1,6 +1,6 @@
 {
-  "name": "公交",
-  "short_name": "公交",
+  "name": "溧水实时公交",
+  "short_name": "溧水公交",
   "icons": [
     {
       "src": "./favicon.png",
@@ -11,6 +11,6 @@
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f5f7fa",
+  "background_color": "#f4f6f4",
   "theme_color": "#ffffff"
 }
