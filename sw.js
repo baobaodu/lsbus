@@ -1,7 +1,8 @@
-const CACHE_NAME = 'lsbus-shell-v7';
+const CACHE_NAME = 'lsbus-shell-v8';
 const OPTIONAL_ASSETS = [
     './manifest.json',
     './favicon.png',
+    './icon-192.png',
 ];
 
 /**

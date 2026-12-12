@@ -11,7 +11,7 @@
     <meta name="theme-color" content="#1A1E1C" media="(prefers-color-scheme: dark)">
     <link rel="manifest" href="./manifest.json">
     <link rel="icon" type="image/png" href="./favicon.png">
-    <link rel="apple-touch-icon" href="./favicon.png" sizes="160x160">
+    <link rel="apple-touch-icon" href="./favicon.png" sizes="180x180">
     <style>
 /* ==========================================================================
    Municipal Transit Wayfinding Theme (Ported from iOS TransitTheme.swift)
@@ -2001,8 +2001,8 @@ button {
         segmentCache: 'lsbus.segmentCache',
     };
 
-    const APP_VERSION = 'v2.2';
-    const APP_BUILD_TIME = '2026-12-12 21:18';
+    const APP_VERSION = 'v2.3';
+    const APP_BUILD_TIME = '2026-12-12 21:35';
 
     // =========================================================================
     // 2. Built-in SHA-256 / HMAC-SHA256 & BusCrypto (Asia/Shanghai UTC+8)
@@ -4665,7 +4665,7 @@ button {
                 // 3. Write fresh HTML straight into local CacheStorage so reload uses it immediately
                 if ('caches' in window) {
                     const keys = await caches.keys();
-                    const targetKey = keys.find((k) => k.startsWith('lsbus-')) || 'lsbus-shell-v7';
+                    const targetKey = keys.find((k) => k.startsWith('lsbus-')) || 'lsbus-shell-v8';
                     const cache = await caches.open(targetKey);
                     const entryUrl = new URL('./', location.href).href;
                     await cache.put(
