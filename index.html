@@ -437,6 +437,24 @@ button {
     color: var(--ink-primary);
 }
 
+.dir-subtitle {
+    margin-top: 2px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink-tertiary);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.25;
+    transition: color 0.22s ease;
+}
+
+.dir-tab.active .dir-subtitle {
+    color: var(--route-pine);
+    opacity: 0.9;
+}
+
 .dir-rail-indicator {
     position: absolute;
     bottom: 0;
@@ -911,6 +929,24 @@ button {
     font-size: 11px;
     font-weight: 500;
     color: var(--ink-tertiary);
+}
+
+.live-bus-tag.pending {
+    background: var(--surface-muted);
+    border: 1px solid var(--hairline);
+}
+
+.live-bus-tag.pending .live-bus-name {
+    color: var(--ink-secondary);
+}
+
+.live-bus-tag.pending .live-bus-state {
+    color: var(--ink-tertiary);
+    opacity: 1;
+}
+
+.live-bus-tag.pending .live-bus-time {
+    color: var(--ink-secondary);
 }
 
 /* ---- En-Route Bus Track Slot (Between Stations) ---- */
@@ -2001,8 +2037,8 @@ button {
         segmentCache: 'lsbus.segmentCache',
     };
 
-    const APP_VERSION = 'v2.4';
-    const APP_BUILD_TIME = '2026-12-12 21:50';
+    const APP_VERSION = 'v2.5';
+    const APP_BUILD_TIME = '2026-12-15 15:20';
 
     // =========================================================================
     // 2. Built-in SHA-256 / HMAC-SHA256 & BusCrypto (Asia/Shanghai UTC+8)
@@ -2224,10 +2260,76 @@ button {
         return pad2(Math.floor(total / 60)) + ':' + pad2(total % 60);
     }
 
-    function estimateRoadDistanceMeters(stations, startIdx, endIdx, carCoordinate) {
-        if (startIdx >= endIdx || startIdx < 0 || endIdx >= stations.length) return null;
+    function extractPendingDepartureTime(sendTime, forecastInfo, arriveTime) {
+        const candidates = [sendTime, arriveTime];
+        for (const raw of candidates) {
+            if (!raw) continue;
+            const trimmed = String(raw).trim();
+            if (!trimmed) continue;
+            const parts = trimmed.split(/\s+/);
+            const timePart = parts.length >= 2 ? parts[1] : trimmed;
+            if (parseMinutesFromMidnight(timePart) !== null) {
+                return formatPlannedTime(timePart);
+            }
+        }
+        if (forecastInfo) {
+            const match = String(forecastInfo).match(/(\d{1,2}:\d{2})/);
+            if (match && parseMinutesFromMidnight(match[1]) !== null) {
+                return formatPlannedTime(match[1]);
+            }
+        }
+        return '';
+    }
+
+    function formatDurationZh(minutes, compact) {
+        const safe = Math.max(1, Math.round(minutes));
+        if (safe >= 60) {
+            const h = Math.floor(safe / 60);
+            const m = safe % 60;
+            const body = m > 0 ? (h + '小时' + m + '分') : (h + '小时');
+            return compact ? ('约' + body) : ('约 ' + body);
+        }
+        return compact ? ('约' + safe + '分') : ('约 ' + safe + ' 分钟');
+    }
+
+    function getSegmentDirectionSubtitle(seg, allSegments) {
+        if (!seg || !Array.isArray(allSegments) || allSegments.length <= 1) return '';
+        const duplicates = allSegments.filter((s) => s.name === seg.name);
+        if (duplicates.length <= 1) return '';
+
+        const stations = seg.stations || [];
+        for (let k = 1; k < stations.length - 1; k++) {
+            const name = stations[k].name;
+            if (!name) continue;
+            const isUnique = duplicates.every((other) => {
+                if (other.id === seg.id) return true;
+                const otherName = other.stations && other.stations[k] ? other.stations[k].name : '';
+                return otherName !== name;
+            });
+            if (isUnique) {
+                return '经 ' + name;
+            }
+        }
+        const fallbackIdx = duplicates.findIndex((s) => s.id === seg.id);
+        return fallbackIdx >= 0 ? ('方向 ' + (fallbackIdx + 1)) : '';
+    }
+
+    function estimateLegSpeedMetersPerMin(fullLegRoadMeters) {
+        // Urban dense stops (<=1.5km): ~25 km/h (420 m/min)
+        // Suburban/express non-stop legs (>=6km): ~47 km/h (780 m/min)
+        if (fullLegRoadMeters <= 1500) return 420.0;
+        if (fullLegRoadMeters >= 6000) return 780.0;
+        const ratio = (fullLegRoadMeters - 1500) / 4500.0;
+        return 420.0 + ratio * 360.0;
+    }
+
+    function estimateRoadTravel(stations, startIdx, endIdx, carCoordinate) {
+        if (startIdx >= endIdx || startIdx < 0 || endIdx >= stations.length) {
+            return { roadMeters: null, travelMinutes: Math.max(1, (endIdx - startIdx) * 2) };
+        }
 
         let totalStraightMeters = 0;
+        let totalRunningMinutes = 0;
         let validLegs = 0;
         const totalLegs = endIdx - startIdx;
 
@@ -2237,28 +2339,27 @@ button {
             if (!fromCoord || !toCoord) continue;
 
             const fullLeg = haversineMeters(fromCoord, toCoord);
+            let remainingStraight = fullLeg;
             if (idx === startIdx && carCoordinate) {
                 const carToNext = haversineMeters(carCoordinate, toCoord);
-                totalStraightMeters += Math.min(carToNext, fullLeg);
-            } else {
-                totalStraightMeters += fullLeg;
+                remainingStraight = Math.min(carToNext, fullLeg);
             }
+            const fullLegRoad = fullLeg * 1.25;
+            const legRoad = remainingStraight * 1.25;
+            const speed = estimateLegSpeedMetersPerMin(fullLegRoad);
+            totalStraightMeters += remainingStraight;
+            totalRunningMinutes += legRoad / speed;
             validLegs += 1;
         }
 
-        if (validLegs === 0) return null;
-        const extrapolated = (totalStraightMeters * totalLegs) / validLegs;
-        return extrapolated * 1.25;
-    }
-
-    function estimateTravelMinutes(stopsAway, roadMeters) {
-        if (stopsAway <= 0) return 1;
-        if (roadMeters !== null && roadMeters > 0) {
-            const runningMinutes = roadMeters / 420.0;
-            const dwellMinutes = Math.max(0, stopsAway - 1) * 0.35;
-            return Math.max(1, Math.round(runningMinutes + dwellMinutes));
+        if (validLegs === 0) {
+            return { roadMeters: null, travelMinutes: Math.max(1, totalLegs * 2) };
         }
-        return Math.max(1, stopsAway * 2);
+        const scale = totalLegs / validLegs;
+        const roadMeters = totalStraightMeters * scale * 1.25;
+        const dwellMinutes = Math.max(0, totalLegs - 1) * 0.35;
+        const travelMinutes = Math.max(1, Math.round(totalRunningMinutes * scale + dwellMinutes));
+        return { roadMeters, travelMinutes };
     }
 
     function nextPlannedDepartureIndex(segment, now) {
@@ -2280,13 +2381,39 @@ button {
         };
     }
 
+    function nextPendingCarDeparture(segment, targetIndex, now) {
+        const stations = segment.stations;
+        const nowMin = shanghaiMinutesFromMidnight(now);
+        let best = null;
+
+        for (const car of segment.cars) {
+            if (car.departureState === 1) continue;
+            if (car.pendingDepartureMinutes === null || car.pendingDepartureMinutes === undefined) continue;
+            if (car.pendingDepartureMinutes < nowMin - 1) continue;
+
+            const carIndex = stations.findIndex((st) => st.id === car.stationId);
+            if (carIndex < 0 || carIndex > targetIndex) continue;
+
+            const waitMinutes = Math.max(0, car.pendingDepartureMinutes - nowMin);
+            if (!best || waitMinutes < best.waitMinutes) {
+                best = {
+                    timeString: car.pendingDepartureTime,
+                    waitMinutes,
+                    startIndex: carIndex,
+                };
+            }
+        }
+        return best;
+    }
+
     function nextBusEstimate(segment, targetIndex, now) {
         const stations = segment.stations;
         if (targetIndex < 0 || targetIndex >= stations.length) return { type: 'noBus' };
 
         let best = null;
         for (const car of segment.cars) {
-            if (car.departureState === 0) continue;
+            // Only departureState === 1 is an actively departed in-service bus (0 / 2 are un-departed)
+            if (car.departureState !== 1) continue;
             const carIndex = stations.findIndex((st) => st.id === car.stationId);
             if (carIndex < 0) continue;
 
@@ -2306,32 +2433,45 @@ button {
         }
 
         if (best) {
-            const roadMeters = estimateRoadDistanceMeters(
+            const { roadMeters, travelMinutes } = estimateRoadTravel(
                 stations,
                 best.carIndex,
                 targetIndex,
                 best.car.leaveOrStop === 1 ? best.car.coordinate : null
             );
-            const minutes = estimateTravelMinutes(best.stopsAway, roadMeters);
             const isArrivingSoon = best.stopsAway === 1 && best.car.leaveOrStop === 1 && (roadMeters === null || roadMeters < 350);
             return {
                 type: 'approaching',
                 stopsAway: best.stopsAway,
-                estimatedMinutes: isArrivingSoon ? 1 : minutes,
+                estimatedMinutes: isArrivingSoon ? 1 : travelMinutes,
                 isArrivingSoon,
                 carName: best.car.name,
             };
         }
 
-        const nextDep = nextPlannedDeparture(segment, now);
-        if (nextDep) {
-            const roadMeters = estimateRoadDistanceMeters(stations, 0, targetIndex, null);
-            const travelMinutes = targetIndex === 0 ? 0 : estimateTravelMinutes(targetIndex, roadMeters);
+        const pendingDep = nextPendingCarDeparture(segment, targetIndex, now);
+        const plannedDep = nextPlannedDeparture(segment, now);
+        let chosen = null;
+        if (pendingDep && plannedDep) {
+            chosen = pendingDep.waitMinutes <= plannedDep.waitMinutes
+                ? pendingDep
+                : { timeString: plannedDep.timeString, waitMinutes: plannedDep.waitMinutes, startIndex: 0 };
+        } else if (pendingDep) {
+            chosen = pendingDep;
+        } else if (plannedDep) {
+            chosen = { timeString: plannedDep.timeString, waitMinutes: plannedDep.waitMinutes, startIndex: 0 };
+        }
+
+        if (chosen) {
+            const stopsFromStart = targetIndex - chosen.startIndex;
+            const travelMinutes = stopsFromStart === 0
+                ? 0
+                : estimateRoadTravel(stations, chosen.startIndex, targetIndex, null).travelMinutes;
             return {
                 type: 'scheduled',
-                departureTime: nextDep.timeString,
-                stopsFromStart: targetIndex,
-                estimatedMinutes: Math.max(1, nextDep.waitMinutes + travelMinutes),
+                departureTime: chosen.timeString,
+                stopsFromStart,
+                estimatedMinutes: Math.max(1, chosen.waitMinutes + travelMinutes),
             };
         }
 
@@ -2474,21 +2614,30 @@ button {
 
         const cars = (realtime.RealtimeInfoList || []).map((bus) => {
             const arriveTime = losslessStr(bus.ArriveTime);
+            const sendTime = losslessStr(bus.SendTime).trim();
+            const forecastInfo = losslessStr(bus.ForeCastInfo1);
             const parts = arriveTime.split(' ');
             const leaveVal = parseInt(losslessStr(bus.LeaveOrStop), 10);
             const depVal = parseInt(losslessStr(bus.DepartureState), 10);
+            const departureState = isNaN(depVal) ? 1 : depVal;
             const isLastVal = parseInt(losslessStr(bus.ISLast), 10);
+            const pendingDepartureTime = departureState === 1
+                ? ''
+                : extractPendingDepartureTime(sendTime, forecastInfo, arriveTime);
             return {
                 id: losslessStr(bus.BusID),
                 name: losslessStr(bus.BusName),
                 stationId: losslessStr(bus.StationID),
                 stationName: losslessStr(bus.ArriveStaName),
                 arriveTime,
+                sendTime,
                 displayTime: parts.length >= 2 ? parts[1] : arriveTime,
+                pendingDepartureTime,
+                pendingDepartureMinutes: parseMinutesFromMidnight(pendingDepartureTime),
                 coordinate: parseGeoCoordinate(bus.BusPostion),
                 leaveOrStop: isNaN(leaveVal) ? 1 : leaveVal,
-                departureState: isNaN(depVal) ? 1 : depVal,
-                forecastInfo: losslessStr(bus.ForeCastInfo1),
+                departureState,
+                forecastInfo,
                 isLastBus: isLastVal === 1,
             };
         });
@@ -3257,7 +3406,7 @@ button {
 
         const seg = getCurrentSegment();
         if (seg) {
-            const activeCount = seg.cars.filter((c) => c.departureState !== 0).length;
+            const activeCount = seg.cars.filter((c) => c.departureState === 1).length;
             if (activeCount > 0) {
                 dom.metaStrip.appendChild(el('span', 'meta-active-count mono-num', activeCount + '辆在途'));
             }
@@ -3331,6 +3480,11 @@ button {
             label.appendChild(el('span', 'dir-name', seg.name));
             btn.appendChild(label);
 
+            const dirSub = getSegmentDirectionSubtitle(seg, state.segments);
+            if (dirSub) {
+                btn.appendChild(el('span', 'dir-subtitle', dirSub));
+            }
+
             btn.addEventListener('click', () => selectSegment(seg.id));
             dom.directionSwitcher.appendChild(btn);
         });
@@ -3371,8 +3525,10 @@ button {
             const isFirst = index === 0;
             const isLast = index === seg.stations.length - 1;
             const allCarsAtStation = seg.cars.filter((c) => c.stationId === station.id);
-            const stoppedCars = allCarsAtStation.filter((c) => c.leaveOrStop === 0 || isLast);
-            const enRouteCars = isLast ? [] : allCarsAtStation.filter((c) => c.leaveOrStop === 1);
+            const departedCars = allCarsAtStation.filter((c) => c.departureState === 1);
+            const stoppedCars = departedCars.filter((c) => c.leaveOrStop === 0 || isLast);
+            const enRouteCars = isLast ? [] : departedCars.filter((c) => c.leaveOrStop === 1);
+            const pendingCars = isLast ? [] : allCarsAtStation.filter((c) => c.departureState !== 1);
             const isImportant = state.watchedStationNames.has(station.name);
             const estimate = isImportant ? nextBusEstimate(seg, index, now) : null;
 
@@ -3382,6 +3538,7 @@ button {
                     stationIndex: index,
                     station,
                     stoppedCars,
+                    pendingCars,
                     isImportant,
                     estimate,
                     isLoadingETA: !state.hasLoadedCarsForCurrentLine,
@@ -3415,7 +3572,8 @@ button {
                 const isFirst = index === 0;
                 const isLast = index === seg.stations.length - 1;
                 const allCarsAtStation = seg.cars.filter((c) => c.stationId === station.id);
-                const stoppedCars = allCarsAtStation.filter((c) => c.leaveOrStop === 0 || isLast);
+                const departedCars = allCarsAtStation.filter((c) => c.departureState === 1);
+                const stoppedCars = departedCars.filter((c) => c.leaveOrStop === 0 || isLast);
                 const estimate = isImportant ? nextBusEstimate(seg, index, now) : null;
 
                 row.classList.toggle('watched', isImportant);
@@ -3723,7 +3881,7 @@ button {
         return skCol;
     }
 
-    function buildStationRow({ segmentId, stationIndex, station, stoppedCars, isImportant, estimate, isLoadingETA, isFirst, isLast }) {
+    function buildStationRow({ segmentId, stationIndex, station, stoppedCars, pendingCars, isImportant, estimate, isLoadingETA, isFirst, isLast }) {
         const cls = 'station-row' + (isImportant ? ' watched' : '') + (isFirst || isLast ? ' terminal' : '');
         const row = el('div', cls);
         row.dataset.segmentId = segmentId || '';
@@ -3761,10 +3919,14 @@ button {
         if (isImportant) titleRow.appendChild(el('span', 'watched-badge', '关注'));
         left.appendChild(titleRow);
 
-        if (stoppedCars.length > 0) {
+        const pendingList = pendingCars || [];
+        if (stoppedCars.length > 0 || pendingList.length > 0) {
             const busList = el('div', 'live-bus-list');
             for (const car of stoppedCars) {
-                busList.appendChild(buildLiveBusTag(car, false));
+                busList.appendChild(buildLiveBusTag(car, 'stopped'));
+            }
+            for (const car of pendingList) {
+                busList.appendChild(buildLiveBusTag(car, 'pending'));
             }
             left.appendChild(busList);
         }
@@ -3796,18 +3958,21 @@ button {
 
         const tags = el('div', 'enroute-tags');
         for (const car of cars) {
-            tags.appendChild(buildLiveBusTag(car, true));
+            tags.appendChild(buildLiveBusTag(car, 'enroute'));
         }
         row.appendChild(tags);
         return row;
     }
 
-    function buildLiveBusTag(car, isEnRoute) {
-        const tag = el('div', 'live-bus-tag');
+    function buildLiveBusTag(car, mode) {
+        const isPending = mode === 'pending';
+        const isEnRoute = mode === 'enroute' || mode === true;
+        const tag = el('div', 'live-bus-tag' + (isPending ? ' pending' : ''));
         tag.appendChild(el('span', 'live-bus-name', car.name));
-        tag.appendChild(el('span', 'live-bus-state', isEnRoute ? '行驶中' : '已进站'));
-        if (car.displayTime) {
-            tag.appendChild(el('span', 'live-bus-time mono-num', car.displayTime));
+        tag.appendChild(el('span', 'live-bus-state', isPending ? '待发车' : (isEnRoute ? '行驶中' : '已进站')));
+        const timeText = isPending ? car.pendingDepartureTime : car.displayTime;
+        if (timeText) {
+            tag.appendChild(el('span', 'live-bus-time mono-num', timeText));
         }
         return tag;
     }
@@ -3827,7 +3992,7 @@ button {
                 stopsRow.appendChild(el('span', 'eta-stops-num mono-num', String(estimate.stopsAway)));
                 stopsRow.appendChild(el('span', 'eta-stops-unit', '站'));
                 col.appendChild(stopsRow);
-                col.appendChild(el('span', 'eta-sub mono-num', '约 ' + estimate.estimatedMinutes + ' 分钟'));
+                col.appendChild(el('span', 'eta-sub mono-num', formatDurationZh(estimate.estimatedMinutes, false)));
             }
         } else if (estimate.type === 'scheduled') {
             const schedRow = el('div', 'eta-sched-row');
@@ -3835,8 +4000,8 @@ button {
             schedRow.appendChild(el('span', 'eta-sched-unit', '发车'));
             col.appendChild(schedRow);
             const subText = estimate.stopsFromStart === 0
-                ? '约 ' + estimate.estimatedMinutes + ' 分钟'
-                : '距始发' + estimate.stopsFromStart + '站 约' + estimate.estimatedMinutes + '分';
+                ? formatDurationZh(estimate.estimatedMinutes, false)
+                : '距始发' + estimate.stopsFromStart + '站 ' + formatDurationZh(estimate.estimatedMinutes, true);
             col.appendChild(el('span', 'eta-sched-sub mono-num', subText));
         } else {
             col.appendChild(el('span', 'eta-nobus', '暂无车'));
@@ -4015,6 +4180,10 @@ button {
                 label.appendChild(el('span', 'dir-prefix', '开往'));
                 label.appendChild(el('span', 'dir-name', seg.name));
                 btn.appendChild(label);
+                const dirSub = getSegmentDirectionSubtitle(seg, state.segments);
+                if (dirSub) {
+                    btn.appendChild(el('span', 'dir-subtitle', dirSub));
+                }
                 btn.addEventListener('click', () => {
                     if (state.timetableSegmentId === seg.id) return;
                     state.timetableSegmentId = seg.id;
